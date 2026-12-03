@@ -158,14 +158,20 @@ class UnifiedCursor:
             self.raw_cursor.executescript(script)
             return self
 
-    def fetchone(self) -> Any:
-        if self.sa_conn is not None:
-            if self._sa_result is None or not self._sa_result.returns_rows:
-                return None
-            row = self._sa_result.mappings().first()
-            return row
-        else:
-            return self.raw_cursor.fetchone()
+   def fetchone(self) -> Any:
+    if self.sa_conn is not None:
+        if self._sa_result is None or not self._sa_result.returns_rows:
+            return None
+
+        row = self._sa_result.mappings().first()
+
+        if row is None:
+            return None
+
+        return dict(row)
+
+    else:
+        return self.raw_cursor.fetchone()
 
     def fetchall(self) -> list[Any]:
         if self.sa_conn is not None:
