@@ -605,7 +605,7 @@ def init_db() -> None:
                     tech["url"],
                     tech["default_severity"],
                 )
-                for tech in MITRE_ATTACK_CATALOGUE
+                for tech in MITRE_ATTACK_CATALOGUE.values()
             ]
             cursor.executemany(
                 """
