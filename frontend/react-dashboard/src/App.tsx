@@ -21,14 +21,24 @@ import ThreatIntelligenceView from "./components/ThreatIntelligenceView";
 import AttackGraphView from "./components/AttackGraphView";
 import "./style.css";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
+// Use VITE_API_BASE_URL in production (Vercel -> Render) and relative path via Vite proxy in local dev
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 
+// Use VITE_WS_BASE_URL in production (wss://.../ws/simulation), derive from API_BASE if provided,
+// or fall back to same-origin /ws/simulation for local Vite dev proxy.
 const WS_BASE = (() => {
-  const configured = import.meta.env.VITE_WS_URL?.trim();
-  if (configured) return configured;
+  const configuredWs = (import.meta.env.VITE_WS_BASE_URL || import.meta.env.VITE_WS_URL || "").trim();
+  if (configuredWs) {
+    if (typeof window !== "undefined" && window.location.protocol === "https:" && configuredWs.startsWith("ws://")) {
+      return `wss://${configuredWs.slice("ws://".length)}`;
+    }
+    return configuredWs;
+  }
+  if (API_BASE) {
+    const wsOrigin = API_BASE.replace(/^https:\/\//i, "wss://").replace(/^http:\/\//i, "ws://");
+    return `${wsOrigin}/ws/simulation`;
+  }
   if (typeof window === "undefined") return "";
-  const isLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname);
-  if (!isLocal) return "";
   return `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/ws/simulation`;
 })();
   
@@ -316,7 +326,7 @@ export default function App() {
       setSelectedEvent(foundAlert);
     } else {
       try {
-        const res = await fetch(`${API_BASE}/api/events?limit=100`);
+        const res = await fetch(`${API_BASE}/api/simulation/events?limit=100`);
         if (res.ok) {
           const evs = await res.json();
           const match = evs.find((e: any) => e.event_id === eventId);
@@ -490,7 +500,7 @@ export default function App() {
     loadInitialData();
   }, []);
 
-  // Setup WebSocket connection when WS_BASE is configured.
+  // Setup WebSocket connection with duplicate-connection guard & graceful reconnect
   useEffect(() => {
     if (!WS_BASE) return;
 
@@ -500,16 +510,35 @@ export default function App() {
 
     const connectWS = () => {
       if (disposed) return;
-      ws = new WebSocket(WS_BASE);
+      if (
+        wsRef.current &&
+        (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)
+      ) {
+        return;
+      }
+      try {
+        ws = new WebSocket(WS_BASE);
+      } catch (err) {
+        console.error("WebSocket initialization failed", err);
+        reconnectTimer = window.setTimeout(connectWS, 3000);
+        return;
+      }
       wsRef.current = ws;
 
       ws.onopen = () => {
         if (!disposed) setWsConnected(true);
       };
 
+      ws.onerror = () => {
+        if (!disposed) setWsConnected(false);
+      };
+
       ws.onclose = () => {
         if (disposed) return;
         setWsConnected(false);
+        if (wsRef.current === ws) {
+          wsRef.current = null;
+        }
         reconnectTimer = window.setTimeout(connectWS, 3000);
       };
 
@@ -529,7 +558,12 @@ export default function App() {
       disposed = true;
       setWsConnected(false);
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
-      if (ws) ws.close();
+      if (ws) {
+        ws.close();
+        if (wsRef.current === ws) {
+          wsRef.current = null;
+        }
+      }
     };
   }, []);
 

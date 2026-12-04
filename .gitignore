@@ -2,6 +2,11 @@
 __pycache__/
 *.py[cod]
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
 node_modules/
 dist/
 data/**

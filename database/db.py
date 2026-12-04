@@ -20,14 +20,25 @@ from typing import Any, Optional, Union
 DB_FILE = Path(os.getenv("SHEN_DB_PATH", Path(__file__).resolve().parent / "shen_security.db"))
 
 def get_database_url() -> Optional[str]:
-    """Retrieve database connection URL from environment variables."""
+    """Retrieve and normalize database connection URL from environment variables."""
     for key in ("DATABASE_URL", "SHEN_DATABASE_URL", "POSTGRES_URL", "POSTGRES_PRISMA_URL"):
         url = os.getenv(key)
         if url and url.strip():
             u = url.strip()
-            # Standardize postgres:// to postgresql:// for SQLAlchemy
+            # Normalize scheme to SQLAlchemy's psycopg (v3) driver
             if u.startswith("postgres://"):
-                u = "postgresql://" + u[len("postgres://"):]
+                u = "postgresql+psycopg://" + u[len("postgres://"):]
+            elif u.startswith("postgresql://"):
+                u = "postgresql+psycopg://" + u[len("postgresql://"):]
+            # Ensure SSL for remote PostgreSQL hosts (e.g. Neon) unless already configured
+            if (
+                u.startswith("postgresql")
+                and "sslmode=" not in u
+                and "localhost" not in u
+                and "127.0.0.1" not in u
+            ):
+                sep = "&" if "?" in u else "?"
+                u = f"{u}{sep}sslmode=require"
             return u
     return None
 
@@ -151,34 +162,35 @@ class UnifiedCursor:
                 try:
                     self.sa_conn.execute(text(trans_sql))
                 except Exception as e:
-                    # Table may already exist
-                    pass
+                    print(f"[SHEN DB] Schema statement warning: {e}")
+                    try:
+                        self.sa_conn.rollback()
+                    except Exception:
+                        pass
             return self
         else:
             self.raw_cursor.executescript(script)
             return self
 
-   def fetchone(self) -> Any:
-    if self.sa_conn is not None:
-        if self._sa_result is None or not self._sa_result.returns_rows:
-            return None
+    def fetchone(self) -> Any:
+        if self.sa_conn is not None:
+            if self._sa_result is None or not self._sa_result.returns_rows:
+                return None
 
-        row = self._sa_result.mappings().first()
+            row = self._sa_result.mappings().first()
+            if row is None:
+                return None
 
-        if row is None:
-            return None
-
-        return dict(row)
-
-    else:
-        return self.raw_cursor.fetchone()
+            return dict(row)
+        else:
+            return self.raw_cursor.fetchone()
 
     def fetchall(self) -> list[Any]:
         if self.sa_conn is not None:
             if self._sa_result is None or not self._sa_result.returns_rows:
                 return []
             rows = self._sa_result.mappings().all()
-            return rows
+            return [dict(r) for r in rows]
         else:
             return self.raw_cursor.fetchall()
 
@@ -1029,13 +1041,29 @@ def record_federated_round(round_id: int, participating_clients: int,
     now = datetime.now(timezone.utc).isoformat()
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute(
-            """
-            INSERT INTO federated_rounds (round_id, participating_clients, global_loss, global_accuracy, global_f1, notes, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (round_id, participating_clients, global_loss, global_accuracy, global_f1, notes, now),
-        )
+        if conn.is_postgres:
+            cursor.execute(
+                """
+                INSERT INTO federated_rounds (round_id, participating_clients, global_loss, global_accuracy, global_f1, notes, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (round_id) DO UPDATE SET
+                    participating_clients = excluded.participating_clients,
+                    global_loss = excluded.global_loss,
+                    global_accuracy = excluded.global_accuracy,
+                    global_f1 = excluded.global_f1,
+                    notes = excluded.notes,
+                    created_at = excluded.created_at
+                """,
+                (round_id, participating_clients, global_loss, global_accuracy, global_f1, notes, now),
+            )
+        else:
+            cursor.execute(
+                """
+                INSERT OR REPLACE INTO federated_rounds (round_id, participating_clients, global_loss, global_accuracy, global_f1, notes, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (round_id, participating_clients, global_loss, global_accuracy, global_f1, notes, now),
+            )
         conn.commit()
 
 

@@ -1,55 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "services": {
-    "app": {
-      "root": ".",
-      "framework": "fastapi"
-    },
-    "react-dashboard": {
-      "root": "frontend/react-dashboard",
-      "framework": "vite"
-    },
-    "tenant-app": {
-      "root": "workloads/tenant-app",
-      "framework": "fastapi"
-    }
-  },
+  "framework": "vite",
+  "installCommand": "npm --prefix frontend/react-dashboard ci",
+  "buildCommand": "npm --prefix frontend/react-dashboard run build",
+  "outputDirectory": "frontend/react-dashboard/dist",
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": {
-        "service": "app"
-      }
-    },
-    {
-      "source": "/health",
-      "destination": {
-        "service": "app"
-      }
-    },
-    {
-      "source": "/docs",
-      "destination": {
-        "service": "app"
-      }
-    },
-    {
-      "source": "/openapi.json",
-      "destination": {
-        "service": "app"
-      }
-    },
-    {
-      "source": "/redoc",
-      "destination": {
-        "service": "app"
-      }
-    },
-    {
       "source": "/(.*)",
-      "destination": {
-        "service": "react-dashboard"
-      }
+      "destination": "/index.html"
     }
   ]
 }

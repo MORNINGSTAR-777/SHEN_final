@@ -69,17 +69,20 @@ app = FastAPI(
 
 # CORS configuration for development and production
 allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "")
+frontend_url_env = os.getenv("FRONTEND_URL", "")
 cors_origins = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:3000",
 ]
-if allowed_origins_env:
-    cors_origins.extend([o.strip() for o in allowed_origins_env.split(",") if o.strip()])
+for raw_origin in [*allowed_origins_env.split(","), frontend_url_env]:
+    cleaned = raw_origin.strip().rstrip("/")
+    if cleaned and cleaned not in cors_origins:
+        cors_origins.append(cleaned)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=cors_origins or ["*"],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -214,7 +217,7 @@ def detection_metrics() -> dict[str, Any]:
     analytics = get_analytics_data()
     return {
         "confusion_matrix": analytics["confusion_matrix"],
-        "activity": analytics["activity"],
+        "activity": analytics.get("activity", analytics.get("tenants_activity", [])),
     }
 
 
