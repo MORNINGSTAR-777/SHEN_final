@@ -21,11 +21,8 @@ import ThreatIntelligenceView from "./components/ThreatIntelligenceView";
 import AttackGraphView from "./components/AttackGraphView";
 import "./style.css";
 
-// Use relative path for all same-origin API requests in production and via Vite proxy in development
-const API_BASE = "";
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 
-// WebSocket is disabled by default on Vercel serverless; set VITE_WS_URL for an external WS host
-// or connect to local /ws/simulation when running on localhost.
 const WS_BASE = (() => {
   const configured = import.meta.env.VITE_WS_URL?.trim();
   if (configured) return configured;
@@ -493,7 +490,7 @@ export default function App() {
     loadInitialData();
   }, []);
 
-  // Setup WebSocket connection when WS_BASE is configured (local dev or external VITE_WS_URL)
+  // Setup WebSocket connection when WS_BASE is configured.
   useEffect(() => {
     if (!WS_BASE) return;
 
